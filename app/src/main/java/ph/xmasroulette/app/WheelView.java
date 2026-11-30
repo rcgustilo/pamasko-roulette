@@ -28,11 +28,11 @@ public class WheelView extends View {
 
     public static final int IDLE = 0, SPINNING = 1, STOPPING = 2;
 
-    public static final int[] AMOUNTS = {20, 50, 100, 200, 300, 500, 1000};
+    public static final int[] AMOUNTS = {50, 100, 200, 300, 400, 500, 600, 700};
 
     private static final int RED = 0xFFC62828, GREEN = 0xFF1B7A3E, GOLD = 0xFFFFC928,
             DARK_RED = 0xFF8E1B1B, CREAM = 0xFFFFF8E7;
-    private static final int[] SEG_COLORS = {RED, GREEN, RED, GREEN, RED, GREEN, GOLD};
+    private static final int[] SEG_COLORS = {RED, GREEN, RED, GREEN, RED, GREEN, RED, GOLD};
 
     private static final float MAX_SPEED = 760f;   // degrees per second at full spin
     private static final float SPIN_UP_MS = 700f;

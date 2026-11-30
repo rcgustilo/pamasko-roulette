@@ -24,7 +24,7 @@ import org.json.JSONObject;
 import java.text.NumberFormat;
 import java.util.Locale;
 
-/** Christmas "pamasko" roulette: spin, tap STOP, and the wheel lands on 20–1000. */
+/** Christmas "pamasko" roulette: spin, tap STOP, and the wheel lands on 50–700. */
 public class MainActivity extends Activity implements WheelView.Listener {
 
     private static final int GOLD = 0xFFFFC928, RED = 0xFFC62828, GREEN = 0xFF1B7A3E, CREAM = 0xFFFFF8E7;
@@ -191,8 +191,8 @@ public class MainActivity extends Activity implements WheelView.Listener {
         refreshHistory();
 
         String who = spinnerName.isEmpty() ? "" : ", " + spinnerName;
-        String headline = amount >= 1000 ? "🎉 JACKPOT! " + money + " 🎉"
-                : amount >= 300 ? "🌟 " + money + "!" : "🎁 " + money;
+        String headline = amount >= 700 ? "🎉 JACKPOT! " + money + " 🎉"
+                : amount >= 400 ? "🌟 " + money + "!" : "🎁 " + money;
         new AlertDialog.Builder(this)
                 .setTitle(headline)
                 .setMessage("Maligayang Pasko" + who + "! 🎄\nYour aguinaldo is " + money + ".")
@@ -213,8 +213,8 @@ public class MainActivity extends Activity implements WheelView.Listener {
             total += a;
             String n = o.optString("n", "");
             TextView chip = tv((n.isEmpty() ? "#" + (i + 1) : n) + "  " + peso(a), 13,
-                    a >= 1000 ? 0xFF8E1B1B : Color.WHITE, true);
-            chip.setBackground(round(a >= 1000 ? GOLD : 0x44FFFFFF, 14, 0));
+                    a >= 700 ? 0xFF8E1B1B : Color.WHITE, true);
+            chip.setBackground(round(a >= 700 ? GOLD : 0x44FFFFFF, 14, 0));
             chip.setPadding(px(10), px(5), px(10), px(5));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.rightMargin = px(6);
