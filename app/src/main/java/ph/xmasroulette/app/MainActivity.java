@@ -24,7 +24,10 @@ import org.json.JSONObject;
 import java.text.NumberFormat;
 import java.util.Locale;
 
-/** Christmas "pamasko" roulette: spin, tap STOP, and the wheel lands on 20–1000. */
+/**
+ * Christmas "pamasko" roulette: spin, tap STOP, and the wheel lands on a prize or Try Again.
+ * Once a ₱1000 or ₱500 slot is won it is taken off the wheel; Reset puts the full wheel back.
+ */
 public class MainActivity extends Activity implements WheelView.Listener {
 
     private static final int GOLD = 0xFFFFC928, RED = 0xFFC62828, GREEN = 0xFF1B7A3E, CREAM = 0xFFFFF8E7;
@@ -33,7 +36,7 @@ public class MainActivity extends Activity implements WheelView.Listener {
     private SnowView snow;
     private Button spinBtn, soundBtn;
     private EditText nameBox;
-    private TextView resultTv, statsTv;
+    private TextView resultTv, statsTv, prizesTv;
     private LinearLayout historyRow;
     private SharedPreferences prefs;
     private JSONArray history;
@@ -89,9 +92,15 @@ public class MainActivity extends Activity implements WheelView.Listener {
         wheel = new WheelView(this);
         wheel.setListener(this);
         wheel.setSound(sound);
+        wheel.setSlots(loadSlots());
         FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
         wheelBox.addView(wheel, wlp);
         col.addView(wheelBox, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        prizesTv = tv("", 13, CREAM, false);
+        prizesTv.setGravity(Gravity.CENTER);
+        prizesTv.setPadding(0, px(4), 0, 0);
+        col.addView(prizesTv, new LinearLayout.LayoutParams(-1, -2));
 
         resultTv = tv(" ", 30, GOLD, true);
         resultTv.setGravity(Gravity.CENTER);
@@ -121,18 +130,22 @@ public class MainActivity extends Activity implements WheelView.Listener {
             refreshSound();
         });
         bar.addView(soundBtn);
-        Button reset = smallBtn("Reset");
-        reset.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("Clear the giving list?")
-                .setMessage("This removes all names and amounts.")
-                .setPositiveButton("Clear", (d, w) -> {
-                    history = new JSONArray();
-                    save();
-                    refreshHistory();
-                    resultTv.setText(" ");
-                })
-                .setNegativeButton("Cancel", null)
-                .show());
+        Button reset = smallBtn("↺ Reset");
+        reset.setOnClickListener(v -> {
+            if (wheel.getState() != WheelView.IDLE) return;
+            new AlertDialog.Builder(this)
+                    .setTitle("Reset the roulette?")
+                    .setMessage("Puts ₱1000 and both ₱500 back on the wheel and clears the giving list.")
+                    .setPositiveButton("Reset all", (d, w) -> {
+                        resetWheel();
+                        history = new JSONArray();
+                        save();
+                        refreshHistory();
+                    })
+                    .setNeutralButton("Wheel only", (d, w) -> resetWheel())
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
         rlp.leftMargin = px(6);
         bar.addView(reset, rlp);
@@ -149,6 +162,7 @@ public class MainActivity extends Activity implements WheelView.Listener {
         onStateChanged(WheelView.IDLE);
         refreshSound();
         refreshHistory();
+        refreshPrizes();
     }
 
     // ---- wheel callbacks ----
@@ -176,7 +190,17 @@ public class MainActivity extends Activity implements WheelView.Listener {
     }
 
     @Override
-    public void onResult(int amount) {
+    public void onResult(int amount, int index) {
+        if (amount == WheelView.TRY_AGAIN) {
+            resultTv.setText("🙂 Try again!");
+            String who = spinnerName.isEmpty() ? "" : ", " + spinnerName;
+            new AlertDialog.Builder(this)
+                    .setTitle("🎄 Try again!")
+                    .setMessage("Sayang" + who + "! Spin again for your aguinaldo.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;   // keep the name so the same person can spin again
+        }
         String money = peso(amount);
         resultTv.setText("🎁 " + money);
         snow.burst();
@@ -193,11 +217,22 @@ public class MainActivity extends Activity implements WheelView.Listener {
         String who = spinnerName.isEmpty() ? "" : ", " + spinnerName;
         String headline = amount >= 1000 ? "🎉 JACKPOT! " + money + " 🎉"
                 : amount >= 300 ? "🌟 " + money + "!" : "🎁 " + money;
-        new AlertDialog.Builder(this)
+        boolean bigPrize = amount >= 500;
+        AlertDialog dlg = new AlertDialog.Builder(this)
                 .setTitle(headline)
-                .setMessage("Maligayang Pasko" + who + "! 🎄\nYour aguinaldo is " + money + ".")
+                .setMessage("Maligayang Pasko" + who + "! 🎄\nYour aguinaldo is " + money + "."
+                        + (bigPrize ? "\n\nThis " + money + " will now be taken off the wheel." : ""))
                 .setPositiveButton("Salamat!", null)
-                .show();
+                .create();
+        if (bigPrize) {
+            // remove the won slot after the dialog closes, so the wheel doesn't jump under the pointer
+            dlg.setOnDismissListener(d -> {
+                wheel.removeSlot(index);
+                saveSlots();
+                refreshPrizes();
+            });
+        }
+        dlg.show();
         nameBox.setText("");
     }
 
@@ -221,6 +256,39 @@ public class MainActivity extends Activity implements WheelView.Listener {
             historyRow.addView(chip, lp);
         }
         statsTv.setText("Spins: " + history.length() + "   Total: " + peso(total));
+    }
+
+    private void resetWheel() {
+        wheel.resetSlots();
+        saveSlots();
+        refreshPrizes();
+        resultTv.setText(" ");
+    }
+
+    private void refreshPrizes() {
+        int k1000 = 0, k500 = 0;
+        for (int v : wheel.getSlots()) {
+            if (v == 1000) k1000++;
+            else if (v == 500) k500++;
+        }
+        prizesTv.setText("Still on the wheel:  ₱1000 × " + k1000 + "   ₱500 × " + k500);
+    }
+
+    private int[] loadSlots() {
+        try {
+            JSONArray a = new JSONArray(prefs.getString("slots", ""));
+            int[] s = new int[a.length()];
+            for (int i = 0; i < s.length; i++) s[i] = a.getInt(i);
+            return s.length >= 2 ? s : WheelView.FULL_WHEEL;
+        } catch (Exception e) {
+            return WheelView.FULL_WHEEL;
+        }
+    }
+
+    private void saveSlots() {
+        JSONArray a = new JSONArray();
+        for (int v : wheel.getSlots()) a.put(v);
+        prefs.edit().putString("slots", a.toString()).apply();
     }
 
     private void refreshSound() {
