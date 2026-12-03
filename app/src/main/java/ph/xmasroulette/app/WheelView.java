@@ -22,17 +22,36 @@ import java.util.Random;
 public class WheelView extends View {
 
     public interface Listener {
-        void onResult(int amount);
+        /** amount is 0 for "Try Again"; index is the slot that won. */
+        void onResult(int amount, int index);
         void onStateChanged(int state);
     }
 
     public static final int IDLE = 0, SPINNING = 1, STOPPING = 2;
 
-    public static final int[] AMOUNTS = {20, 50, 100, 200, 300, 500, 1000};
+    public static final int TRY_AGAIN = 0;
+
+    /** Full wheel: one 1000, two 500, four 300, four 200, three 100 and five Try Again (0). */
+    public static final int[] FULL_WHEEL = {
+            1000, 0, 200, 300, 100, 0, 500, 200, 300, 0,
+            100, 200, 300, 0, 500, 100, 200, 300, 0};
 
     private static final int RED = 0xFFC62828, GREEN = 0xFF1B7A3E, GOLD = 0xFFFFC928,
-            DARK_RED = 0xFF8E1B1B, CREAM = 0xFFFFF8E7;
-    private static final int[] SEG_COLORS = {RED, GREEN, RED, GREEN, RED, GREEN, GOLD};
+            DARK_RED = 0xFF8E1B1B, CREAM = 0xFFFFF8E7, PURPLE = 0xFF6A1B9A,
+            BLUE = 0xFF1565C0, SLATE = 0xFF546E7A;
+
+    private int[] slots = FULL_WHEEL.clone();
+
+    private static int colorFor(int amount) {
+        switch (amount) {
+            case 1000: return GOLD;
+            case 500: return PURPLE;
+            case 300: return RED;
+            case 200: return GREEN;
+            case 100: return BLUE;
+            default: return SLATE;
+        }
+    }
 
     private static final float MAX_SPEED = 760f;   // degrees per second at full spin
     private static final float SPIN_UP_MS = 700f;
@@ -87,6 +106,27 @@ public class WheelView extends View {
     public void setSound(boolean on) { sound = on; }
     public int getState() { return state; }
 
+    public int[] getSlots() { return slots.clone(); }
+
+    public void setSlots(int[] s) {
+        if (s == null || s.length < 2) s = FULL_WHEEL;
+        slots = s.clone();
+        lastTickIndex = -1;
+        invalidate();
+    }
+
+    /** Takes a won slot (e.g. a 1000 or 500) off the wheel. */
+    public void removeSlot(int index) {
+        if (state != IDLE || index < 0 || index >= slots.length || slots.length <= 2) return;
+        int[] n = new int[slots.length - 1];
+        for (int i = 0, j = 0; i < slots.length; i++) if (i != index) n[j++] = slots[i];
+        slots = n;
+        lastTickIndex = -1;
+        invalidate();
+    }
+
+    public void resetSlots() { setSlots(FULL_WHEEL); }
+
     public void toggle() {
         if (state == IDLE) start();
         else if (state == SPINNING) stop();
@@ -105,8 +145,8 @@ public class WheelView extends View {
     public void stop() {
         if (state != SPINNING) return;
         float v = Math.max(speed, MAX_SPEED * 0.5f);
-        float seg = 360f / AMOUNTS.length;
-        targetIndex = rnd.nextInt(AMOUNTS.length);
+        float seg = 360f / slots.length;
+        targetIndex = rnd.nextInt(slots.length);
         float jitter = (rnd.nextFloat() - 0.5f) * 0.7f;           // not always dead-centre
         float under = (targetIndex + 0.5f + jitter) * seg;       // wheel position under the pointer
         float targetMod = mod(360f - under);
@@ -131,8 +171,8 @@ public class WheelView extends View {
     }
 
     private int indexUnderPointer() {
-        float seg = 360f / AMOUNTS.length;
-        return ((int) (mod(360f - mod(angle)) / seg)) % AMOUNTS.length;
+        float seg = 360f / slots.length;
+        return ((int) (mod(360f - mod(angle)) / seg)) % slots.length;
     }
 
     private void step() {
@@ -151,7 +191,7 @@ public class WheelView extends View {
                 state = IDLE;
                 speed = 0;
                 notifyState();
-                if (listener != null) listener.onResult(AMOUNTS[targetIndex]);
+                if (listener != null) listener.onResult(slots[targetIndex], targetIndex);
             }
         }
         lastFrame = now;
@@ -186,7 +226,7 @@ public class WheelView extends View {
         float cx = w / 2f, cy = h / 2f;
         float R = Math.min(w, h) / 2f * 0.86f;
         float rimW = R * 0.09f;
-        int n = AMOUNTS.length;
+        int n = slots.length;
         float sweep = 360f / n;
 
         // outer rim
@@ -215,26 +255,28 @@ public class WheelView extends View {
         line.setStrokeWidth(Math.max(2f, R * 0.012f));
         for (int i = 0; i < n; i++) {
             float start = -90f + i * sweep;
-            seg.setColor(SEG_COLORS[i % SEG_COLORS.length]);
+            seg.setColor(colorFor(slots[i]));
             c.drawArc(oval, start, sweep, true, seg);
             c.drawArc(oval, start, sweep, true, line);
         }
-        // labels
+        // labels, written along the radius so they fit narrow slices
+        float maxH = (float) (R * 0.62f * Math.toRadians(sweep)) * 0.72f;   // slice height at label
         for (int i = 0; i < n; i++) {
             float mid = -90f + (i + 0.5f) * sweep;
             c.save();
-            c.rotate(mid + 90f, cx, cy);
-            boolean gold = SEG_COLORS[i % SEG_COLORS.length] == GOLD;
-            String label = "₱" + AMOUNTS[i];
-            float size = R * (AMOUNTS[i] >= 1000 ? 0.15f : 0.17f);
+            c.rotate(mid, cx, cy);
+            int amt = slots[i];
+            boolean gold = amt >= 1000;
+            String label = amt == TRY_AGAIN ? "TRY AGAIN" : "₱" + amt;
+            float size = Math.min(R * (amt == TRY_AGAIN ? 0.10f : 0.15f), maxH);
             text.setTextSize(size);
+            float maxW = R * 0.60f;
+            float tw = text.measureText(label);
+            if (tw > maxW) { size *= maxW / tw; text.setTextSize(size); }
             text.setColor(gold ? DARK_RED : Color.WHITE);
             text.setShadowLayer(gold ? 0 : size * 0.12f, 0, size * 0.05f, 0x66000000);
-            c.drawText(label, cx, cy - R * 0.68f + size * 0.35f, text);
-            // small tree / star decoration
+            c.drawText(label, cx + R * 0.60f, cy + size * 0.35f, text);
             text.setShadowLayer(0, 0, 0, 0);
-            text.setTextSize(R * 0.11f);
-            c.drawText(i % 2 == 0 ? "★" : "❄", cx, cy - R * 0.40f, text);
             c.restore();
         }
         c.restore();
